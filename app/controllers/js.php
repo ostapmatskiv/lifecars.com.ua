@@ -15,7 +15,7 @@ class js extends Controller {
     public function index()
     {
         $path = $this->data->url(true);
-        if(file_exists($path))
+        if($this->data->isServableFile($path, array('js')))
         {
             header("Content-Type: application/javascript");
             readfile($path);

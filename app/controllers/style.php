@@ -15,7 +15,7 @@ class style extends Controller {
     public function index()
     {
         $path = $this->data->url(true);
-        if(file_exists($path))
+        if($this->data->isServableFile($path, array('style')))
         {
             $ext = explode('.', $path);
             switch (end($ext)) {

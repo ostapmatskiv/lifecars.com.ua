@@ -15,7 +15,7 @@ class images extends Controller {
     public function index()
     {
         $path = $this->data->url(true);
-        if(file_exists($path))
+        if($this->data->isServableFile($path, array('images')))
         {
             $ext = explode('.', $path);
             switch (end($ext)) {

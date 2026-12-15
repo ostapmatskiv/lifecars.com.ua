@@ -103,6 +103,25 @@ class Data {
 		return null;
 	}
 
+	/**
+	 * SECURITY: чи можна віддати файл $path - він має знаходитись всередині одного з каталогів $allowed_dirs
+	 */
+	public function isServableFile($path, $allowed_dirs)
+	{
+		if(!is_string($path) || strpos($path, "\0") !== false || !is_file($path))
+			return false;
+		$real = realpath($path);
+		if($real === false)
+			return false;
+		foreach ((array) $allowed_dirs as $dir)
+		{
+			$dir = realpath($dir);
+			if($dir !== false && strpos($real, $dir.DIRECTORY_SEPARATOR) === 0)
+				return true;
+		}
+		return false;
+	}
+
 	public function url($as_text = false)
 	{
 		if($as_text)

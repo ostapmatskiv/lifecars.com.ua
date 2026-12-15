@@ -12,6 +12,21 @@ if(empty($_SESSION['user']))
 }
 $_SESSION['option'] = null;
 
+// SECURITY: захист від path traversal через ?request=style/../app/config.php (LFI).
+// Дозволяємо лише рядок без NUL-байтів, зворотних слешів та сегментів '..' (в т.ч. url-encoded).
+if(isset($_GET['request']))
+{
+	$__req = $_GET['request'];
+	if(!is_string($__req) || strpos($__req, "\0") !== false || strpos($__req, '\\') !== false
+		|| preg_match('#(^|/)\.\.(/|$)#', $__req) === 1
+		|| preg_match('#(^|/)\.\.(/|$)#', rawurldecode($__req)) === 1)
+	{
+		http_response_code(404);
+		exit('Not found');
+	}
+	unset($__req);
+}
+
 if($_SERVER['REQUEST_URI'] == "/index.php") {
 	header("Location: /", TRUE, 301);
 	exit();
