@@ -95,9 +95,9 @@ class Signup extends Controller {
 					$this->validator->setRules($this->text('Код з СМС'), $this->data->post('code'), 'int|required');
 					if($phone = $this->validator->getPhone($phone))
 					{
-						$code = $_SESSION['signup'][$phone] ?? '';
-						$this->validator->setRules($this->text('Код з СМС'), $code, 'int|required');	
-						$this->validator->equal($this->data->post('code'), $code, $this->text('Помилка СМС коду! Перевірте дані'));
+						require_once SYS_PATH.'libraries'.DIRSEP.'otpguard.php';
+			$otp_ok = OtpGuard::verify($phone, (string) $this->data->post('code'));
+			$this->validator->equal($otp_ok ? 1 : 0, 1, $this->text('Помилка СМС коду! Перевірте дані'));
 					}
 				// $this->validator->setRules($this->text('Пароль'), $this->data->post('password'), 'required|5..20');
 				// $this->validator->equal($this->data->post('password'), $this->data->post('re-password'));
@@ -105,6 +105,7 @@ class Signup extends Controller {
 		        if($this->validator->run())
 		        {
 		        	unset($_SESSION['signup']);
+		        	if(!empty($phone)) OtpGuard::consume($phone);
 		        	
 		            $this->load->model('wl_user_model');
 		            $info['email'] = '';
@@ -293,13 +294,16 @@ class Signup extends Controller {
 			$this->load->library('validator');
 			if($phone = $this->validator->getPhone($phone))
 			{
-				if(empty($_SESSION['signup'][$phone])) {
-					$_SESSION['signup'][$phone] = rand(1000 , 9999);
+				require_once SYS_PATH.'libraries'.DIRSEP.'otpguard.php';
+				if(!OtpGuard::canSend($phone))
+					$res['message'] = 'Забагато спроб. Спробуйте пізніше';
+				else
+				{
+					$code = OtpGuard::issue($phone);
+					$this->load->library('turbosms');
+					if($this->turbosms->send($phone, 'Ваш код '.$code.' для авторизації на lifecars.com.ua'))
+						$res = array('status' => true);
 				}
-	            $this->load->library('turbosms');
-	            if($this->turbosms->send($phone, 'Ваш код '.$_SESSION['signup'][$phone].' для авторизації на lifecars.com.ua'))
-	            	$res = array('status' => true);
-	           // 	$res = array('status' => true, 'code' => $_SESSION['signup'][$phone] + 1);
 			}
 		}
 		$this->load->json($res);
@@ -313,15 +317,11 @@ class Signup extends Controller {
 			$this->load->library('validator');
 			if($phone = $this->validator->getPhone($phone))
 			{
-				if(!empty($_SESSION['signup'][$phone])) {
-					if($_SESSION['signup'][$phone] == $this->data->post('code')) {
-						$res = array('status' => true);
-					} else {
-						$res['message'] = 'Помилка коду';
-					}
-				} else {
+				require_once SYS_PATH.'libraries'.DIRSEP.'otpguard.php';
+				if(OtpGuard::verify($phone, (string) $this->data->post('code')))
+					$res = array('status' => true);
+				else
 					$res['message'] = 'Помилка коду';
-				}
 			}
 		}
 		$this->load->json($res);

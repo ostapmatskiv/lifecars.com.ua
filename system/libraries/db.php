@@ -591,6 +591,15 @@ class Db {
      * @param  string $prefix - table prefix
      * @return string $where - sql where
      */
+    /**
+     * SECURITY: значення з префіксами # > < #! вставляються в SQL без лапок.
+     * Дозволяємо лише число або ідентифікатор (u.id, -g.id), інакше - SQL-ін'єкція.
+     */
+    private function isSafeRawOperand($value)
+    {
+        return is_string($value) && preg_match('/^-?[A-Za-z0-9_.`]+$/', $value) === 1;
+    }
+
     public function makeWhere($data, $row_key = 'id', $prefix = false)
     {
         $where = '';
@@ -644,18 +653,18 @@ class Db {
                     {
                         if(count($value) == 1)
                         {
-                            if(is_numeric($value[0])) {
+                            if(is_numeric($value[0]) && strpos(strtoupper($value[0]), 'E') === false) {
                                 $where .= " = {$value[0]} AND ";
                             } 
                             else {
-                                $where .= " = '{$value[0]}' AND ";
+                                $where .= " = '".$this->sanitizeString((string) $value[0])."' AND ";
                             }
                         }
                         else
                         {
                             $where .= " IN ( ";
                             foreach ($value as $v) {
-                                $where .= "'{$v}', ";
+                                $where .= "'".$this->sanitizeString((string) $v)."', ";
                             }
                             $where = substr($where, 0, -2);
                             $where .= ') AND ';
@@ -678,7 +687,7 @@ class Db {
                             $where .= " = '{$value}' AND "; // for adatrade
                             // $where .= " LIKE '{$value}%' AND ";
                         }
-                        elseif($value[0] == '>')
+                        elseif($value[0] == '>' && $this->isSafeRawOperand(ltrim(substr($value, 1), '=')))
                         {
                             if($value[1] == '=')
                             {
@@ -691,7 +700,7 @@ class Db {
                                 $where .= " > {$value} AND ";
                             }
                         }
-                        elseif($value[0] == '<')
+                        elseif($value[0] == '<' && $this->isSafeRawOperand(ltrim(substr($value, 1), '=')))
                         {
                             if($value[1] == '=')
                             {
@@ -706,12 +715,12 @@ class Db {
                         }
                         else
                         {
-                            if($value[0] == '#' && $value[1] != '!')
+                            if($value[0] == '#' && ($value[1] ?? '') != '!' && $this->isSafeRawOperand(substr($value, 1)))
                             {
                                 $value = substr($value, 1);
                                 $where .= " = {$value} AND ";
                             }
-                            elseif($value[0] == '#' && $value[1] == '!')
+                            elseif($value[0] == '#' && ($value[1] ?? '') == '!' && $this->isSafeRawOperand(substr($value, 2)))
                             {
                                 $value = substr($value, 2);
                                 $where .= " != {$value} AND ";
@@ -745,7 +754,7 @@ class Db {
                 else
                     $row_key = "`{$row_key}`";
                 $data = $this->sanitizeString($data);
-                if($data[0] == '#')
+                if($data[0] == '#' && $this->isSafeRawOperand(substr($data, 1)))
                 {
                     $data = substr($data, 1);
                     $where = "{$row_key} = {$data}";

@@ -109,11 +109,26 @@ class wl_ntkd_admin extends Controller {
 
     public function global_MetaTags()
     {
+        // SECURITY: глобальні мета-теги виводяться на всіх сторінках - тільки адміністратор
+        if(empty($_SESSION['user']->admin))
+        {
+            $this->load->notify_view(array('errors' => 'Доступ заборонено!'));
+            return;
+        }
         $this->load->admin_view('wl_ntkd/global_MetaTags_view');
     }
 
     public function save_global_MetaTags()
     {
+        // SECURITY: тільки адміністратор, тільки POST з того ж домену (захист від CSRF)
+        $source = $_SERVER['HTTP_ORIGIN'] ?? ($_SERVER['HTTP_REFERER'] ?? '');
+        $sameOrigin = $source !== '' && parse_url($source, PHP_URL_HOST) === parse_url('//'.($_SERVER['HTTP_HOST'] ?? ''), PHP_URL_HOST);
+        if(empty($_SESSION['user']->admin) || $_SERVER['REQUEST_METHOD'] !== 'POST' || !$sameOrigin)
+        {
+            $this->load->notify_view(array('errors' => 'Доступ заборонено!'));
+            return;
+        }
+
         $this->db->updateRow('wl_options', array('value' => $this->data->post('global_MetaTags')), array('service' => 0, 'alias' => 0, 'name' => 'global_MetaTags'));
 
         if(isset($_SESSION['alias-cache']))

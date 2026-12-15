@@ -268,7 +268,7 @@ class wl_user_model {
 			{
 				$this->setSession($user, false);
 				$auth_id = md5($user->email.'|'.$user->password.'|auth_id|'.time());
-				setcookie('auth_id', $auth_id, time() + 3600*24*31, '/');
+				setcookie('auth_id', $auth_id, ['expires' => time() + 3600*24*31, 'path' => '/', 'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] != 'off', 'httponly' => true, 'samesite' => 'Lax']);
 
                 $update = array();
                 $update['last_login'] = time();

@@ -4,6 +4,10 @@ class wl_Auth_model {
 
     function authByCookies()
     {
+        // SECURITY: auth_id - це md5 (32 hex). Інші значення (в т.ч. SQL-ін'єкції) відкидаємо.
+        if(!is_string($_COOKIE['auth_id'] ?? null) || !preg_match('/^[a-f0-9]{32}$/', $_COOKIE['auth_id']))
+            return false;
+
         if($user = $this->db->getAllDataById('wl_users', $_COOKIE['auth_id'], 'auth_id'))
         {
             $_SESSION['user']->id = $user->id;

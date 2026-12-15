@@ -48,9 +48,9 @@ class Login extends Controller {
 		$this->validator->setRules($this->text('Код з СМС'), $this->data->post('code'), 'int|required');
 		if($phone = $this->validator->getPhone($phone))
 		{
-			$code = $_SESSION['signup'][$phone] ?? '';
-			$this->validator->setRules($this->text('Код з СМС'), $code, 'int|required');	
-			$this->validator->equal($this->data->post('code'), $code, $this->text('Помилка СМС коду! Перевірте дані'));
+			require_once SYS_PATH.'libraries'.DIRSEP.'otpguard.php';
+			$otp_ok = OtpGuard::verify($phone, (string) $this->data->post('code'));
+			$this->validator->equal($otp_ok ? 1 : 0, 1, $this->text('Помилка СМС коду! Перевірте дані'));
 		}
 
         if($this->validator->run())
@@ -59,6 +59,7 @@ class Login extends Controller {
             if($status = $this->wl_user_model->login('phone', $phone))
             {
             	unset($_SESSION['signup']);
+		        	if(!empty($phone)) OtpGuard::consume($phone);
             	
             	if($actions = $this->db->getAllDataByFieldInArray('wl_aliases_cooperation', array('alias1' => 0, 'type' => 'login')))
 					foreach ($actions as $action) {
@@ -166,7 +167,7 @@ class Login extends Controller {
 					if($status->id != 1)
 					{
 						$auth_id = md5($_SESSION['user']->email.'|facebook auto login|auth_id|'.time());
-						setcookie('auth_id', $auth_id, time() + 3600*24*31, '/');
+						setcookie('auth_id', $auth_id, ['expires' => time() + 3600*24*31, 'path' => '/', 'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] != 'off', 'httponly' => true, 'samesite' => 'Lax']);
 
 						$this->db->updateRow('wl_users', array('status' => 1, 'auth_id' => $auth_id), $_SESSION['user']->id);
 					}
@@ -191,7 +192,7 @@ class Login extends Controller {
 					{
 						$this->wl_user_model->setSession($__user);
 						$auth_id = md5($_SESSION['user']->email.'|facebook auto login|auth_id|'.time());
-						setcookie('auth_id', $auth_id, time() + 3600*24*31, '/');
+						setcookie('auth_id', $auth_id, ['expires' => time() + 3600*24*31, 'path' => '/', 'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] != 'off', 'httponly' => true, 'samesite' => 'Lax']);
 						$this->db->updateRow('wl_users', array('status' => 1, 'auth_id' => $auth_id), $_SESSION['user']->id);
 
 						if(empty($__user->photo))
@@ -237,7 +238,7 @@ class Login extends Controller {
 					if($status->id != 1 && $user['verified_email'])
 					{
 						$auth_id = md5($_SESSION['user']->email.'|google auto login|auth_id|'.time());
-						setcookie('auth_id', $auth_id, time() + 3600*24*31, '/');
+						setcookie('auth_id', $auth_id, ['expires' => time() + 3600*24*31, 'path' => '/', 'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] != 'off', 'httponly' => true, 'samesite' => 'Lax']);
 
 						$this->db->updateRow('wl_users', array('status' => 1, 'auth_id' => $auth_id), $_SESSION['user']->id);
 					}
@@ -259,7 +260,7 @@ class Login extends Controller {
 					{
 						$this->wl_user_model->setSession($__user);
 						$auth_id = md5($_SESSION['user']->email.'|google auto login|auth_id|'.time());
-						setcookie('auth_id', $auth_id, time() + 3600*24*31, '/');
+						setcookie('auth_id', $auth_id, ['expires' => time() + 3600*24*31, 'path' => '/', 'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] != 'off', 'httponly' => true, 'samesite' => 'Lax']);
 						$this->db->updateRow('wl_users', array('status' => 1, 'auth_id' => $auth_id), $_SESSION['user']->id);
 
 						if(!empty($user['picture']) && empty($__user->photo))
