@@ -18,7 +18,10 @@ class OtpGuard
     {
         $dir = CACHE_PATH . 'otp' . DIRSEP;
         if(!is_dir($dir))
+        {
             @mkdir($dir, 0700, true);
+            @file_put_contents($dir . '.htaccess', "Require all denied\nDeny from all\n");
+        }
         return $dir . hash('sha256', 'otp|' . $phone . '|' . SYS_PASSWORD) . '.json';
     }
 
@@ -56,7 +59,7 @@ class OtpGuard
         $d = self::load($phone);
         $d['sends'][] = time();
         $d['fails'] = array();
-        $d['code'] = hash('sha256', $code . '|' . SYS_PASSWORD);
+        $d['code'] = hash_hmac('sha256', $code, 'otp-code|' . SYS_PASSWORD);
         $d['exp'] = time() + self::CODE_TTL;
         self::save($phone, $d);
         return $code;
@@ -77,7 +80,7 @@ class OtpGuard
         if(count($d['fails']) >= self::MAX_FAILS)
             return false;
         $ok = !empty($d['code']) && ($d['exp'] ?? 0) >= time() && is_string($code) && preg_match('/^\d{6}$/', $code)
-            && hash_equals($d['code'], hash('sha256', $code . '|' . SYS_PASSWORD));
+            && hash_equals($d['code'], hash_hmac('sha256', $code, 'otp-code|' . SYS_PASSWORD));
         if($ok)
         {
             if($consume)
