@@ -12,7 +12,7 @@ class OtpGuard
     const MAX_FAILS   = 5;     // невдалих спроб за вікно
     const FAIL_WINDOW = 900;
     const CODE_TTL    = 300;   // код діє 5 хвилин
-    const MIN_RESEND  = 60;    // пауза між SMS
+    const MIN_RESEND  = 10;    // пауза між SMS
 
     private static function file($phone)
     {
