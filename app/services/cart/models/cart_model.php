@@ -379,8 +379,27 @@ class cart_model
 		}
 	}
 
-	public function checkout($user, $delivery = array(), $payment = false, $cart_total = 0)
+	/**
+	 * Ключ доступу до одного замовлення для неавторизованого покупця.
+	 * Дає право лише на перегляд/оплату/доставку цього замовлення, до акаунта стосунку не має.
+	 */
+	public function getAccessKey($id, $date_add)
 	{
+		return sha1($id.'|'.$date_add.'|'.SYS_PASSWORD);
+	}
+
+	public function checkAccessKey($cart, $key)
+	{
+		if(!is_object($cart) || !is_string($key) || $key === '')
+			return false;
+		return hash_equals($this->getAccessKey($cart->id, $cart->date_add), $key);
+	}
+
+	// $products_user - власник товарів у корзині, якщо замовлення оформляється на користувача без його авторизації
+	public function checkout($user, $delivery = array(), $payment = false, $cart_total = 0, $products_user = 0)
+	{
+		if(empty($products_user))
+			$products_user = $user;
 		$cart = array();
 		$cart['user'] = $user;
 		$cart['status'] = 1;
@@ -396,7 +415,7 @@ class cart_model
 		if($cart_total > 0)
 			$cart['total'] = $cart_total;
 		else
-			$cart['total'] = $this->getSubTotalInCart($user);
+			$cart['total'] = $this->getSubTotalInCart($products_user);
 		if(!empty($delivery['price']) && ($delivery['pay'] == 0 || $delivery['pay'] > $cart['total']))
 			$cart['total'] += $delivery['price'];
 		if($this->discountTotal)
@@ -411,8 +430,8 @@ class cart_model
 
 		if($cart_total == 0)
 		{
-			$where = array('user' => $user, 'cart' => 0, 'active' => 1);
-			$this->db->updateRow($this->table('_products'), array('cart' => $cart['id']), $where);
+			$where = array('user' => $products_user, 'cart' => 0, 'active' => 1);
+			$this->db->updateRow($this->table('_products'), array('cart' => $cart['id'], 'user' => $user), $where);
 			if($this->bonusDiscountId && $this->discount_percent != 0) {
 				$discount_percent = abs($this->discount_percent);
 				foreach ($this->db->select($this->table('_products'), 'id, price', array('cart' => $cart['id']))->get('array') as $product) {

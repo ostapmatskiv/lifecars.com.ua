@@ -265,8 +265,16 @@ if($this->data->get('order') == $cart->id) { ?>
 	<?php }
 			// if($shippings[0]->pay >= 0)
 			//     $shippings[0]->priceFormat = $this->load->function_in_alias($products[0]->product_alias, '__formatPrice', $shippings[0]->price);
-			if (empty($cart->shipping_id))
+			if (empty($cart->shipping_id) && $this->userIs())
 				$userShipping = $this->cart_model->getUserShipping($cart->user);
+			elseif (empty($cart->shipping_id)) {
+				// доступ за ключем: лише дані цього замовлення, без попередніх замовлень власника номера
+				$userShipping = new stdClass();
+				$userShipping->method_id = 0;
+				$userShipping->city = $userShipping->department = $userShipping->address = '';
+				$userShipping->recipientName = $cart->user_name;
+				$userShipping->recipientPhone = $cart->user_phone;
+			}
 			else {
 				$userShipping = new stdClass();
 				$userShipping->method_id = $cart->shipping_id;

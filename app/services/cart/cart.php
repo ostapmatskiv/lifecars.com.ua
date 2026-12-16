@@ -103,10 +103,18 @@ class cart extends Controller {
             $go = false;
             if($this->userIs() && $cart->user == $_SESSION['user']->id || $this->userCan())
                 $go = true;
-            else if($key = $this->data->get('key'))
-                if($user = $this->db->getAllDataById('wl_users', $key, 'auth_id'))
-                    if($cart->user == $user->id)
-                        $go = true;
+            else if($this->cart_model->checkAccessKey($cart, $this->data->get('key')))
+            {
+                $go = true;
+                // доступ за ключем замовлення: дані акаунта не показуємо, лише дані отримувача цього замовлення
+                $recipient = empty($cart->shipping_info) ? false : @unserialize($cart->shipping_info);
+                if(!is_array($recipient))
+                    $recipient = array();
+                $cart->user_name = $recipient['recipientName'] ?? '';
+                $cart->user_phone = $recipient['recipientPhone'] ?? '';
+                $cart->user_email = '';
+            }
+            unset($cart->user_auth_id);
             if($go)
             {
                 if(!$return)
@@ -773,13 +781,10 @@ class cart extends Controller {
             $this->load->library('validator');
             if(!$this->validator->email('email', $email_phone))
             {
-                if($email_phone = $this->validator->getPhone($email_phone))
-                {
-                    $key = 'phone';
-                    $password = $email_phone;
-                }
-                else
-                    $key = false;
+                // SECURITY: вхід за номером телефону можливий лише з SMS-кодом (login/process)
+                if($this->validator->getPhone($email_phone))
+                    $this->redirect('login');
+                $key = false;
             }
 
             if($key)
@@ -815,36 +820,35 @@ class cart extends Controller {
             $this->redirect();
     }
 
-    public function checkEmail($get_user = false)
+    public function checkEmail()
     {
         $res = array('result' => false, 'message' => '');
-        if($phone = $this->data->post('phone'))
-        {
-            $this->load->model('wl_user_model');
-            $user = new stdClass();
-            if($this->wl_user_model->userExists($phone, $user))
+        if($user = $this->__findUserByPhone())
+            if(!empty($user->password) && $_SESSION['option']->usePassword)
             {
-                if(!empty($user->password) && $_SESSION['option']->usePassword || $get_user)
-                {
-                    $res['result'] = true;
-                    if($get_user)
-                        $res['user'] = $user;
-                    $res['email'] = $user->email;
-                    $res['phone'] = $user->phone;
-                    $res['message'] = '<p>'.$this->text('Доброго дня', 0);
-                    if(date('H') > 18 || date('H') < 6)
-                        $res['message'] = '<p>'.$this->text('Доброго вечора', 0);
-                    if(!empty($user->name))
-                        $res['message'] .= ', <strong>'.$user->name.'</strong>';
-                    $res['message'] .= '</p><p>';
-                    $res['message'] .= $this->text('У магазині за Вашою email адресою <strong>наявний персональний кабінет покупця</strong>. <u>Ваші персональні дані - найвища цінність для нас!</u><p> Просимо вибачення за дискомфорт, та змушені просити Вас <strong>ввести пароль</strong>, який Ви отримали при здійсненні першої покупки <br>(знайдіть лист у Вашій електронній скринці з інформацією про першу покупку) або встановили його самостійно в процесі реєстрації. </p><p>Якщо не можете знайти/згадати пароль доступу до кабінету, пропонуємо скористатися процедурою відновлення паролю. </p><p>З повагою, адміністрація '.SITE_NAME).'</p>';
-                }
+                $res['result'] = true;
+                $res['message'] = '<p>'.$this->text('Доброго дня', 0);
+                if(date('H') > 18 || date('H') < 6)
+                    $res['message'] = '<p>'.$this->text('Доброго вечора', 0);
+                $res['message'] .= '</p><p>';
+                $res['message'] .= $this->text('У магазині за Вашою email адресою <strong>наявний персональний кабінет покупця</strong>. <u>Ваші персональні дані - найвища цінність для нас!</u><p> Просимо вибачення за дискомфорт, та змушені просити Вас <strong>ввести пароль</strong>, який Ви отримали при здійсненні першої покупки <br>(знайдіть лист у Вашій електронній скринці з інформацією про першу покупку) або встановили його самостійно в процесі реєстрації. </p><p>Якщо не можете знайти/згадати пароль доступу до кабінету, пропонуємо скористатися процедурою відновлення паролю. </p><p>З повагою, адміністрація '.SITE_NAME).'</p>';
             }
-        }
         if($this->data->post('ajax') == true)
             $this->load->json($res);
         else
             return $res;
+    }
+
+    private function __findUserByPhone()
+    {
+        if($phone = $this->data->post('phone'))
+        {
+            $this->load->model('wl_user_model');
+            $user = false;
+            if($this->wl_user_model->userExists($phone, $user) && is_object($user))
+                return $user;
+        }
+        return false;
     }
 
     public function confirm()
@@ -872,27 +876,15 @@ class cart extends Controller {
             {
                 $_POST['phone'] = !empty($_POST['phone']) ? $this->validator->getPhone($_POST['phone']) : '';
                 $_POST['recipientPhone'] = !empty($_POST['recipientPhone']) ? $this->validator->getPhone($_POST['recipientPhone']) : '';
-                $new_user = $new_user_password = $user_auth_id = $loginViaPhone = false;
-                if(!$this->userIs())
+                $new_user = $new_user_password = false;
+                $guest = !$this->userIs();
+                $products_user = 0;
+                if($guest)
                 {
-                    $check = $this->checkEmail(true);
-                    if($check['result'] && $check['user'])
-                    {
-                        // if($_SESSION['option']->usePassword)
-                        // {
-                        //     $_SESSION['notify'] = new stdClass();
-                        //     $_SESSION['notify']->error = $check['message'];
-                        //     $this->redirect();
-                        // }
-                        // else
-                        // {
-                            $loginViaPhone = true;
-                            $user_auth_id = $check['user']->auth_id;
-                            $this->wl_user_model->setSession($check['user']);
-                            // $this->cart_model->updateAdditionalUserFields($_SESSION['user']->id);
-                        // }
-                    }
-                    else
+                    // SECURITY: покупця НЕ авторизуємо, навіть якщо користувач з таким номером існує.
+                    // Замовлення прив'язується до нього, а доступ дається лише до цього замовлення за ключем.
+                    $owner = $this->__findUserByPhone();
+                    if(!$owner)
                     {
                         $this->load->model('wl_user_model');
                         $info = $additionall = array();
@@ -901,31 +893,28 @@ class cart extends Controller {
                         $info['phone'] = $this->validator->getPhone($_POST['phone']);
                         $info['name'] = $this->data->post('name');
                         $info['photo'] = NULL;
-                        // if($_SESSION['option']->usePassword)
-                        //     $info['password'] = $new_user_password = bin2hex(openssl_random_pseudo_bytes(4));
-                        $additionall = array();
-                        // if(!empty($this->cart_model->additional_user_fields))
-                        //     foreach ($this->cart_model->additional_user_fields as $key) {
-                        //         $additionall[$key] = $this->data->post($key);
-                        //     }
-                        if($user = $this->wl_user_model->add($info, $additionall, $_SESSION['option']->new_user_type, $_SESSION['option']->usePassword, 'cart autoregister'))
-                        {
-                            $user_auth_id = $user->auth_id;
-                            $this->wl_user_model->setSession($user);
-                        }
+                        $owner = $this->wl_user_model->add($info, $additionall, $_SESSION['option']->new_user_type, $_SESSION['option']->usePassword, 'cart autoregister');
                         $new_user = true;
                     }
+                    if(!$owner)
+                    {
+                        $_SESSION['notify'] = new stdClass();
+                        $_SESSION['notify']->error = $this->wl_user_model->user_errors;
+                        $this->redirect();
+                    }
+                    $products_user = $this->cart_model->getUser(false);
                 }
-                // else
-                //     $this->cart_model->updateAdditionalUserFields($_SESSION['user']->id);
-
-                $cart_user_id = $this->cart_model->getUser(false);
-                if($cart_user_id != $_SESSION['user']->id)
+                else
                 {
-                    if($this->db->getCount($this->cart_model->table('_products'), array('cart' => 0, 'user' => $_SESSION['user']->id)))
-                        $this->db->updateRow($this->cart_model->table('_products'), array('active' => 0), array('cart' => 0, 'user' => $_SESSION['user']->id));
-                    $this->db->updateRow($this->cart_model->table('_products'), array('user' => $_SESSION['user']->id), array('cart' => 0, 'user' => $cart_user_id));
-                    $_SESSION['cart']->user = $_SESSION['user']->id;
+                    $owner = $_SESSION['user'];
+                    $cart_user_id = $this->cart_model->getUser(false);
+                    if($cart_user_id != $owner->id)
+                    {
+                        if($this->db->getCount($this->cart_model->table('_products'), array('cart' => 0, 'user' => $owner->id)))
+                            $this->db->updateRow($this->cart_model->table('_products'), array('active' => 0), array('cart' => 0, 'user' => $owner->id));
+                        $this->db->updateRow($this->cart_model->table('_products'), array('user' => $owner->id), array('cart' => 0, 'user' => $cart_user_id));
+                        $_SESSION['cart']->user = $owner->id;
+                    }
                 }
 
                 $delivery_name = '';
@@ -998,20 +987,20 @@ class cart extends Controller {
                     if($payment = $this->cart_model->getPayments(array('id' => $payment_method, 'active' => 1)))
                         $payment = $payment[0];
 
-                if($cart = $this->cart_model->checkout($_SESSION['user']->id, $delivery, $payment))
+                if($cart = $this->cart_model->checkout($owner->id, $delivery, $payment, 0, $products_user))
                 {
-                    $phone = $this->db->select('wl_user_info', 'value', array('field' => 'phone', 'user' => $_SESSION['user']->id))->limit(1)->get();
+                    $phone = $this->db->select('wl_user_info', 'value', array('field' => 'phone', 'user' => $owner->id))->limit(1)->get();
                     if(empty($phone) && !empty($_POST['phone']))
                     {
-                        $this->db->insertRow('wl_user_info', ['field' => 'phone', 'value' => $_POST['phone'], 'user' => $_SESSION['user']->id, 'date' => time()]);
-                        $_SESSION['user']->phone = $_POST['phone'];
+                        $this->db->insertRow('wl_user_info', ['field' => 'phone', 'value' => $_POST['phone'], 'user' => $owner->id, 'date' => time()]);
+                        $owner->phone = $_POST['phone'];
                     }
 
                     $this->load->library('mail');
 
                     $cart['date'] = date('d.m.Y H:i');
-                    $cart['user_name'] = $_SESSION['user']->name;
-                    $cart['user_email'] = $_SESSION['user']->email;
+                    $cart['user_name'] = $owner->name;
+                    $cart['user_email'] = $owner->email;
                     $cart['user_phone'] = (!empty($phone)) ? $phone->value : $_POST['phone'];
                     $cart['user_phone'] = $this->data->formatPhone($cart['user_phone']);
                     $cart['new_user'] = $new_user;
@@ -1057,20 +1046,24 @@ class cart extends Controller {
 
                     $email_manager_notify = $_SESSION['option']->email_manager ?? SITE_EMAIL;
                     
-                    if(!empty($_SESSION['user']->phone)) {
+                    if(!empty($owner->phone)) {
                         $this->load->library('turbosms');
-	                    $this->turbosms->send($_SESSION['user']->phone, "Ми отримали Ваше замовлення №{$cart['id']}. Ми зв'яжемось з Вами.");
+	                    $this->turbosms->send($owner->phone, "Ми отримали Ваше замовлення №{$cart['id']}. Ми зв'яжемось з Вами.");
                     }
 
-                    if(!empty($_SESSION['user']->email)) {
-                        $this->mail->sendTemplate('checkout', $_SESSION['user']->email, $cart);
+                    if(!empty($owner->email)) {
+                        $this->mail->sendTemplate('checkout', $owner->email, $cart);
                     }
                     $this->mail->sendTemplate('checkout_manager', $email_manager_notify, $cart);
 
-                    if(!$_SESSION['option']->usePassword && $user_auth_id || $loginViaPhone)
+                    $accessKey = '';
+                    if($guest)
                     {
-                        $_SESSION['user'] = new stdClass();
-                        setcookie('auth_id', '', time() - 3600, '/');
+                        $accessKey = '&key='.$this->cart_model->getAccessKey($cart['id'], $cart['date_add']);
+                        // у повідомленні на екрані - лише те, що покупець ввів сам
+                        $cart['user_name'] = $this->data->post('name');
+                        $cart['user_email'] = $this->data->post('email');
+                        $cart['user_phone'] = $this->data->formatPhone($_POST['phone']);
                     }
                     $_SESSION['cart']->bonus_id = 0;
 
@@ -1081,9 +1074,7 @@ class cart extends Controller {
                         $pay->total = $cart['total'];
                         $pay->payed = 0;
                         $pay->wl_alias = $_SESSION['alias']->id;
-                        $pay->return_url = $_SESSION['alias']->alias.'/success?order='.$cart['id'];
-                        if(!$_SESSION['option']->usePassword && $user_auth_id || $loginViaPhone)
-                            $pay->return_url .= '&key='.$user_auth_id;
+                        $pay->return_url = $_SESSION['alias']->alias.'/success?order='.$cart['id'].$accessKey;
                         
                         $this->load->function_in_alias($payment->wl_alias, '__get_Payment', $pay);
                     }
@@ -1134,10 +1125,7 @@ class cart extends Controller {
                         $_SESSION['notify']->title = $_SESSION['alias']->name;
                         $_SESSION['notify']->success = $_SESSION['alias']->text;
                         $_SESSION['notify']->meta = $_SESSION['alias']->meta;
-                        if(!$_SESSION['option']->usePassword && $user_auth_id || $loginViaPhone)
-                            $this->redirect($_SESSION['alias']->alias.'/success?order='.$cart['id'].'&key='.$user_auth_id);
-                        else
-                            $this->redirect($_SESSION['alias']->alias.'/success?order='.$cart['id']);
+                        $this->redirect($_SESSION['alias']->alias.'/success?order='.$cart['id'].$accessKey);
                     }
                 }
             }
@@ -1272,59 +1260,53 @@ class cart extends Controller {
             if($product = $this->addProduct(true))
             {
                 $_POST['phone'] = !empty($_POST['phone']) ? $this->validator->getPhone($_POST['phone']) : '';
-                $new_user = $new_user_password = $user_auth_id = false;
-                if(!$this->userIs())
+                $new_user = $new_user_password = false;
+                $guest = !$this->userIs();
+                if($guest)
                 {
-                    $check = $this->checkEmail(true);
-                    if($check['result'] && $check['user'])
+                    // SECURITY: покупця НЕ авторизуємо (див. confirm)
+                    $owner = $this->__findUserByPhone();
+                    if($owner && $_SESSION['option']->usePassword)
                     {
-                        if($_SESSION['option']->usePassword)
-                        {
-                            $_SESSION['notify'] = new stdClass();
-                            $_SESSION['notify']->error = $check['message'];
-                            $this->redirect($_SESSION['alias']->alias . '/confirm');
-                        }
-                        else
-                        {
-                            $user_auth_id = $check['user']->auth_id;
-                            $this->wl_user_model->setSession($check['user']);
-                            $this->cart_model->updateAdditionalUserFields($_SESSION['user']->id);
-                        }
+                        $check = $this->checkEmail();
+                        $_SESSION['notify'] = new stdClass();
+                        $_SESSION['notify']->error = $check['message'];
+                        $this->redirect($_SESSION['alias']->alias . '/confirm');
                     }
-                    else
+                    if(!$owner)
                     {
                         $this->load->model('wl_user_model');
                         $info = $additionall = array();
                         $info['status'] = 1;
                         $info['email'] = $this->data->post('email');
                         $info['phone'] = $this->data->post('phone');
-                        // $info['name'] = $this->data->post('first_name').' '.$this->data->post('last_name');
                         $info['name'] = $this->data->post('last_name').' '.$this->data->post('first_name');
                         $info['photo'] = NULL;
                         if($_SESSION['option']->usePassword)
                             $info['password'] = $new_user_password = bin2hex(openssl_random_pseudo_bytes(4));
-                        $additionall = array();
                         if(!empty($this->cart_model->additional_user_fields))
                             foreach ($this->cart_model->additional_user_fields as $key) {
                                 $additionall[$key] = $this->data->post($key);
                             }
-                        if($user = $this->wl_user_model->add($info, $additionall, $_SESSION['option']->new_user_type, $_SESSION['option']->usePassword, 'cart autoregister'))
-                        {
-                            $user_auth_id = $user->auth_id;
-                            $this->wl_user_model->setSession($user);
-                        }
+                        $owner = $this->wl_user_model->add($info, $additionall, $_SESSION['option']->new_user_type, $_SESSION['option']->usePassword, 'cart autoregister');
                         $new_user = true;
                     }
+                    if(!$owner)
+                    {
+                        $_SESSION['notify'] = new stdClass();
+                        $_SESSION['notify']->error = $this->wl_user_model->user_errors;
+                        $this->redirect();
+                    }
                 }
-                // else
-                //     $this->cart_model->updateAdditionalUserFields($_SESSION['user']->id);
+                else
+                    $owner = $_SESSION['user'];
 
                 $delivery = [];
                 $delivery['info']['recipientName'] = $this->data->post('first_name').' '.$this->data->post('last_name');
                 $delivery['info']['recipientPhone'] = $this->data->post('phone');
 
-                $cart = $this->cart_model->checkout($_SESSION['user']->id, $delivery, false, $product->sum);
-                $this->cart_model->addProduct($product, $_SESSION['user']->id, $cart['id']);
+                $cart = $this->cart_model->checkout($owner->id, $delivery, false, $product->sum);
+                $this->cart_model->addProduct($product, $owner->id, $cart['id']);
                 if($product->storage_invoice && $product->storage_alias)
                 {
                     $reserve = array('invoice' => $product->storage_invoice, 'amount' => $product->quantity);
@@ -1332,8 +1314,8 @@ class cart extends Controller {
                 }
 
                 $cart['date'] = date('d.m.Y H:i');
-                $cart['user_name'] = $_SESSION['user']->name;
-                $cart['user_email'] = $_SESSION['user']->email;
+                $cart['user_name'] = $owner->name;
+                $cart['user_email'] = $owner->email;
                 $cart['user_phone'] = $this->data->formatPhone($_POST['phone']);
                 $cart['new_user'] = $new_user;
                 if($new_user && $new_user_password)
@@ -1351,19 +1333,22 @@ class cart extends Controller {
 
                 $email_manager_notify = $_SESSION['option']->email_manager ?? SITE_EMAIL;
 
-                if(!empty($_SESSION['user']->phone)) {
+                if(!empty($owner->phone)) {
                     $this->load->library('turbosms');
-                    $this->turbosms->send($_SESSION['user']->phone, "Ми отримали Ваше замовлення №{$cart['id']}. Ми зв'яжемось з Вами.");
+                    $this->turbosms->send($owner->phone, "Ми отримали Ваше замовлення №{$cart['id']}. Ми зв'яжемось з Вами.");
                 }
                 
                 $this->load->library('mail');
-                $this->mail->sendTemplate('checkout', $_SESSION['user']->email, $cart);
+                if(!empty($owner->email))
+                    $this->mail->sendTemplate('checkout', $owner->email, $cart);
                 $this->mail->sendTemplate('checkout_manager', $email_manager_notify, $cart);
 
-                if(!$_SESSION['option']->usePassword && $user_auth_id)
+                $accessKey = '';
+                if($guest)
                 {
-                    $_SESSION['user'] = new stdClass();
-                    setcookie('auth_id', '', time() - 3600, '/');
+                    $accessKey = '&key='.$this->cart_model->getAccessKey($cart['id'], $cart['date_add']);
+                    $cart['user_name'] = $this->data->post('last_name').' '.$this->data->post('first_name');
+                    $cart['user_email'] = $this->data->post('email');
                 }
 
                 $this->wl_alias_model->setContent(2);
@@ -1411,10 +1396,7 @@ class cart extends Controller {
                 $_SESSION['notify']->title = $_SESSION['alias']->name;
                 $_SESSION['notify']->success = $_SESSION['alias']->text;
                 $_SESSION['notify']->meta = $_SESSION['alias']->meta;
-                if(!$_SESSION['option']->usePassword && $user_auth_id)
-                    $this->redirect($_SESSION['alias']->alias.'/success?order='.$cart['id'].'&key='.$user_auth_id);
-                else
-                    $this->redirect($_SESSION['alias']->alias.'/success?order='.$cart['id']);
+                $this->redirect($_SESSION['alias']->alias.'/success?order='.$cart['id'].$accessKey);
             }
         }
         else
@@ -1451,51 +1433,29 @@ class cart extends Controller {
 
     public function pay()
     {
-        $accessKey = '';
-        if(!$this->userIs() && $this->data->get('key'))
-            $accessKey = '?key='.$this->data->get('key');
-
+        $request = false;
         if(isset($_POST['method']) && is_numeric($_POST['method']) && isset($_POST['cart']) && is_numeric($_POST['cart']))
+            $request = $_POST;
+        elseif(isset($_GET['method']) && is_numeric($_GET['method']) && isset($_GET['cart']) && is_numeric($_GET['cart']))
+            $request = $_GET;
+
+        if($request)
         {
-            if($cart = $this->db->getAllDataById('s_cart', $_POST['cart']))
+            if($cart = $this->db->getAllDataById('s_cart', $request['cart']))
             {
-                $go = false;
+                $this->load->smodel('cart_model');
+                $key = $this->data->get('key') ?: $this->data->post('accessKey');
+                $go = $byKey = false;
                 if($this->userIs() && $cart->user == $_SESSION['user']->id || $this->userCan())
                     $go = true;
-                else if($key = $this->data->get('key'))
-                    if($user = $this->db->getAllDataById('wl_users', $key, 'auth_id'))
-                        if($cart->user == $user->id)
-                            $go = true;
+                else if($this->cart_model->checkAccessKey($cart, $key))
+                    $go = $byKey = true;
                 if($go)
                 {
-                    $cart->return_url = $_SESSION['alias']->alias.'/'.$cart->id.$accessKey;
+                    $cart->return_url = $_SESSION['alias']->alias.'/'.$cart->id.($byKey ? '?key='.$key : '');
                     $cart->wl_alias = $_SESSION['alias']->id;
 
-                    $this->load->function_in_alias($this->data->post('method'), '__get_Payment', $cart);
-                }
-                else
-                    $this->load->notify_view(array('errors' => $this->text('Немає прав для перегляду даного замовлення.')));
-                exit;
-            }
-        }
-
-        if(isset($_GET['method']) && is_numeric($_GET['method']) && isset($_GET['cart']) && is_numeric($_GET['cart']))
-        {
-            if($cart = $this->db->getAllDataById('s_cart', $_GET['cart']))
-            {
-                $go = false;
-                if($this->userIs() && $cart->user == $_SESSION['user']->id || $this->userCan())
-                    $go = true;
-                else if($key = $this->data->get('key'))
-                    if($user = $this->db->getAllDataById('wl_users', $key, 'auth_id'))
-                        if($cart->user == $user->id)
-                            $go = true;
-                if($go)
-                {
-                    $cart->return_url = $_SESSION['alias']->alias.'/'.$cart->id.$accessKey;
-                    $cart->wl_alias = $_SESSION['alias']->id;
-
-                    $this->load->function_in_alias($this->data->get('method'), '__get_Payment', $cart);
+                    $this->load->function_in_alias($request['method'], '__get_Payment', $cart);
                 }
                 else
                     $this->load->notify_view(array('errors' => $this->text('Немає прав для перегляду даного замовлення.')));
@@ -1528,12 +1488,11 @@ class cart extends Controller {
             if($cart = $this->db->getAllDataById('s_cart', $order_id))
             {
                 $go = false;
+                $this->load->smodel('cart_model');
                 if($this->userIs() && $cart->user == $_SESSION['user']->id || $this->userCan())
                     $go = true;
-                else if($accessKey = $this->data->post('accessKey'))
-                    if($user = $this->db->getAllDataById('wl_users', $accessKey, 'auth_id'))
-                        if($cart->user == $user->id)
-                            $go = true;
+                else if($this->cart_model->checkAccessKey($cart, $this->data->post('accessKey')))
+                    $go = true;
                 if($go)
                 {
                     $this->load->library('validator');

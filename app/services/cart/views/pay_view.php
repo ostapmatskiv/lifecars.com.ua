@@ -3,7 +3,7 @@
 <h2><?=$this->text('Оплата замовлення')?> #<?= $cart->id?> <?=$this->text('від')?> <?= date('d.m.Y H:i', $cart->date_edit)?></h2>
 <p><?=$this->text('Поточний статус')?>: <strong><?= $cart->status_name ?></strong>, <?=$this->text('До оплати')?>: <strong><?= $cart->toPayFormat ?></strong></p>
 
-<a href="<?=SITE_URL.$_SESSION['alias']->alias.'/'.$cart->id?>" class="btn btn-success"><i class="fas fa-undo"></i> <?=$this->text('До замовлення')?></a>
+<a href="<?=SITE_URL.$_SESSION['alias']->alias.'/'.$cart->id.(!$this->userIs() && $this->data->get('key') ? '?key='.$this->data->get('key') : '')?>" class="btn btn-success"><i class="fas fa-undo"></i> <?=$this->text('До замовлення')?></a>
 
 <h4><?=$this->text('Оберіть платіжний механізм')?>:</h4>
 

@@ -100,7 +100,7 @@
 					}
 					if($cart->payed < $cart->total) { ?>
 						<legend>
-							<button class="btn btn-xs btn-warning copyBtn pull-right" data-link="<?= SITE_URL . $_SESSION['alias']->alias . "/{$cart->id}/pay?key=" . $cart->user_auth_id ?>">
+							<button class="btn btn-xs btn-warning copyBtn pull-right" data-link="<?= SITE_URL . $_SESSION['alias']->alias . "/{$cart->id}/pay?key=" . $this->cart_model->getAccessKey($cart->id, $cart->date_add) ?>">
 								Скопіювати посилання
 							</button>
 							<i class="fa fa-credit-card-alt" aria-hidden="true"></i> Внести оплату
