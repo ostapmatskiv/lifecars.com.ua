@@ -166,7 +166,7 @@ class Login extends Controller {
 				{
 					if($status->id != 1)
 					{
-						$auth_id = md5($_SESSION['user']->email.'|facebook auto login|auth_id|'.time());
+						$auth_id = bin2hex(random_bytes(16));
 						setcookie('auth_id', $auth_id, ['expires' => time() + 3600*24*31, 'path' => '/', 'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] != 'off', 'httponly' => true, 'samesite' => 'Lax']);
 
 						$this->db->updateRow('wl_users', array('status' => 1, 'auth_id' => $auth_id), $_SESSION['user']->id);
@@ -191,7 +191,7 @@ class Login extends Controller {
 					if($__user = $this->wl_user_model->add($info, $additionall, 0, false, 'by facebook'))
 					{
 						$this->wl_user_model->setSession($__user);
-						$auth_id = md5($_SESSION['user']->email.'|facebook auto login|auth_id|'.time());
+						$auth_id = bin2hex(random_bytes(16));
 						setcookie('auth_id', $auth_id, ['expires' => time() + 3600*24*31, 'path' => '/', 'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] != 'off', 'httponly' => true, 'samesite' => 'Lax']);
 						$this->db->updateRow('wl_users', array('status' => 1, 'auth_id' => $auth_id), $_SESSION['user']->id);
 
@@ -237,7 +237,7 @@ class Login extends Controller {
 				{
 					if($status->id != 1 && $user['verified_email'])
 					{
-						$auth_id = md5($_SESSION['user']->email.'|google auto login|auth_id|'.time());
+						$auth_id = bin2hex(random_bytes(16));
 						setcookie('auth_id', $auth_id, ['expires' => time() + 3600*24*31, 'path' => '/', 'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] != 'off', 'httponly' => true, 'samesite' => 'Lax']);
 
 						$this->db->updateRow('wl_users', array('status' => 1, 'auth_id' => $auth_id), $_SESSION['user']->id);
@@ -259,7 +259,7 @@ class Login extends Controller {
 					if($__user = $this->wl_user_model->add($info, $additionall, 0, false, 'by google'))
 					{
 						$this->wl_user_model->setSession($__user);
-						$auth_id = md5($_SESSION['user']->email.'|google auto login|auth_id|'.time());
+						$auth_id = bin2hex(random_bytes(16));
 						setcookie('auth_id', $auth_id, ['expires' => time() + 3600*24*31, 'path' => '/', 'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] != 'off', 'httponly' => true, 'samesite' => 'Lax']);
 						$this->db->updateRow('wl_users', array('status' => 1, 'auth_id' => $auth_id), $_SESSION['user']->id);
 

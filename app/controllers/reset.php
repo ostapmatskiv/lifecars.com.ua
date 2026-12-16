@@ -116,7 +116,7 @@ class Reset extends Controller {
 					if($_POST['secret_key'] == $user->reset_key && $user->reset_expires > time())
 					{
 						$this->db->register('reset', $user->password, $user->id);
-						$auth_id = md5($_POST['password'].'|'.$user->email);
+						$auth_id = bin2hex(random_bytes(16));
 						$password = $this->wl_user_model->getPassword($user->id, $user->email, $_POST['password']);
 						$this->db->updateRow('wl_users', array('password' => $password, 'auth_id' => $auth_id), $user->id);
 

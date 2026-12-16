@@ -78,7 +78,7 @@ class wl_user_model {
 		    	$data['type'] = $user->type = $new_user_type;
                 $data['status'] = $user->status = $status->id;
 		    	$data['last_login'] = 0;
-		    	$data['auth_id'] = $user->auth_id = md5($info['name'].'|'.$info['password'].'|'.$user->email);
+		    	$data['auth_id'] = $user->auth_id = bin2hex(random_bytes(16));
                 if($set_password)
 		    	    $data['password'] = $user->password = $this->getPassword($user->id, $user->email, $info['password']);
 		    	if($this->db->updateRow('wl_users', $data, $user->id))
@@ -110,9 +110,9 @@ class wl_user_model {
 	    	$data['status'] = $user->status = $status->id;
             $data['registered'] = $user->registered = time();
 	    	if($set_password && !empty($info['password']))
-                $data['auth_id'] = $user->auth_id = md5($info['name'].'|'.$info['password'].'|'.$user->email);
+                $data['auth_id'] = $user->auth_id = bin2hex(random_bytes(16));
             else
-                $data['auth_id'] = $user->auth_id = md5($info['name'].'|'.$user->registered);
+                $data['auth_id'] = $user->auth_id = bin2hex(random_bytes(16));
             $data['last_login'] = $user->last_login = 0;
 
 	    	if($user->id = $this->db->insertRow('wl_users', $data))
@@ -267,7 +267,7 @@ class wl_user_model {
 			if($user->status == 1)
 			{
 				$this->setSession($user, false);
-				$auth_id = md5($user->email.'|'.$user->password.'|auth_id|'.time());
+				$auth_id = bin2hex(random_bytes(16));
 				setcookie('auth_id', $auth_id, ['expires' => time() + 3600*24*31, 'path' => '/', 'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] != 'off', 'httponly' => true, 'samesite' => 'Lax']);
 
                 $update = array();
